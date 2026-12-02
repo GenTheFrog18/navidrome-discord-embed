@@ -1,0 +1,511 @@
+{
+  "/share/single": {
+    "tags": [
+      [
+        "og:title",
+        "曲名 1 & <夜>"
+      ],
+      [
+        "og:description",
+        "Album\nArtist A"
+      ],
+      [
+        "og:site_name",
+        "musicembed"
+      ],
+      [
+        "og:url",
+        "https://music.example/share/single"
+      ],
+      [
+        "theme-color",
+        "#667085"
+      ],
+      [
+        "og:audio",
+        "https://music.example/share/s/fixture-1"
+      ],
+      [
+        "og:audio:type",
+        "audio/flac"
+      ],
+      [
+        "og:audio:secure_url",
+        "https://music.example/share/s/fixture-1"
+      ],
+      [
+        "og:image",
+        "https://music.example/share/img/fixture-cover"
+      ],
+      [
+        "oembed",
+        "https://embed.example/oembed/single.json"
+      ]
+    ],
+    "oembed": {
+      "version": "1.0",
+      "type": "link",
+      "title": "曲名 1 & <夜>",
+      "provider_name": "musicembed",
+      "provider_url": "https://music.example",
+      "url": "https://embed.example/share/single"
+    },
+    "browser": "https://music.example/share/single"
+  },
+  "/share/album": {
+    "tags": [
+      [
+        "og:title",
+        "Collection"
+      ],
+      [
+        "og:description",
+        "Artist A\n3 tracks | 3:08\n\n▸ 01. 曲名 1 & <夜> | 1:01\n\n02. 曲名 2 & <夜> | 1:02\n03. 曲名 3 & <夜> | 1:03"
+      ],
+      [
+        "og:site_name",
+        "musicembed"
+      ],
+      [
+        "og:url",
+        "https://embed.example/share/album"
+      ],
+      [
+        "theme-color",
+        "#667085"
+      ],
+      [
+        "og:audio",
+        "https://music.example/share/s/fixture-1"
+      ],
+      [
+        "og:audio:type",
+        "audio/flac"
+      ],
+      [
+        "og:audio:secure_url",
+        "https://music.example/share/s/fixture-1"
+      ],
+      [
+        "og:audio:alt",
+        "Selected: 曲名 1 & <夜>"
+      ],
+      [
+        "og:image",
+        "https://music.example/share/img/fixture-cover"
+      ],
+      [
+        "oembed",
+        "https://embed.example/oembed/album.json"
+      ]
+    ],
+    "oembed": {
+      "version": "1.0",
+      "type": "link",
+      "title": "Collection",
+      "provider_name": "musicembed",
+      "provider_url": "https://music.example",
+      "url": "https://embed.example/share/album"
+    },
+    "browser": "https://music.example/share/album"
+  },
+  "/share/album/1": {
+    "tags": [
+      [
+        "og:title",
+        "Collection"
+      ],
+      [
+        "og:description",
+        "Artist A\n3 tracks | 3:08\n\n▸ 01. 曲名 1 & <夜> | 1:01\n\n02. 曲名 2 & <夜> | 1:02\n03. 曲名 3 & <夜> | 1:03"
+      ],
+      [
+        "og:site_name",
+        "musicembed"
+      ],
+      [
+        "og:url",
+        "https://embed.example/share/album/1"
+      ],
+      [
+        "theme-color",
+        "#667085"
+      ],
+      [
+        "og:audio",
+        "https://music.example/share/s/fixture-1"
+      ],
+      [
+        "og:audio:type",
+        "audio/flac"
+      ],
+      [
+        "og:audio:secure_url",
+        "https://music.example/share/s/fixture-1"
+      ],
+      [
+        "og:audio:alt",
+        "Selected: 曲名 1 & <夜>"
+      ],
+      [
+        "og:image",
+        "https://music.example/share/img/fixture-cover"
+      ],
+      [
+        "oembed",
+        "https://embed.example/oembed/album/1.json"
+      ]
+    ],
+    "oembed": {
+      "version": "1.0",
+      "type": "link",
+      "title": "Collection",
+      "provider_name": "musicembed",
+      "provider_url": "https://music.example",
+      "url": "https://embed.example/share/album/1"
+    },
+    "browser": "https://music.example/share/album"
+  },
+  "/share/album/2": {
+    "tags": [
+      [
+        "og:title",
+        "Collection"
+      ],
+      [
+        "og:description",
+        "Artist A\n3 tracks | 3:08\n\n01. 曲名 1 & <夜> | 1:01\n\n▸ 02. 曲名 2 & <夜> | 1:02\n\n03. 曲名 3 & <夜> | 1:03"
+      ],
+      [
+        "og:site_name",
+        "musicembed"
+      ],
+      [
+        "og:url",
+        "https://embed.example/share/album/2"
+      ],
+      [
+        "theme-color",
+        "#667085"
+      ],
+      [
+        "og:audio",
+        "https://music.example/share/s/fixture-2"
+      ],
+      [
+        "og:audio:type",
+        "audio/flac"
+      ],
+      [
+        "og:audio:secure_url",
+        "https://music.example/share/s/fixture-2"
+      ],
+      [
+        "og:audio:alt",
+        "Selected: 曲名 2 & <夜>"
+      ],
+      [
+        "og:image",
+        "https://music.example/share/img/fixture-cover"
+      ],
+      [
+        "oembed",
+        "https://embed.example/oembed/album/2.json"
+      ]
+    ],
+    "oembed": {
+      "version": "1.0",
+      "type": "link",
+      "title": "Collection",
+      "provider_name": "musicembed",
+      "provider_url": "https://music.example",
+      "url": "https://embed.example/share/album/2"
+    },
+    "browser": "https://music.example/share/album"
+  },
+  "/share/album/3": {
+    "tags": [
+      [
+        "og:title",
+        "Collection"
+      ],
+      [
+        "og:description",
+        "Artist A\n3 tracks | 3:08\n\n01. 曲名 1 & <夜> | 1:01\n02. 曲名 2 & <夜> | 1:02\n\n▸ 03. 曲名 3 & <夜> | 1:03"
+      ],
+      [
+        "og:site_name",
+        "musicembed"
+      ],
+      [
+        "og:url",
+        "https://embed.example/share/album/3"
+      ],
+      [
+        "theme-color",
+        "#667085"
+      ],
+      [
+        "og:audio",
+        "https://music.example/share/s/fixture-3"
+      ],
+      [
+        "og:audio:type",
+        "audio/flac"
+      ],
+      [
+        "og:audio:secure_url",
+        "https://music.example/share/s/fixture-3"
+      ],
+      [
+        "og:audio:alt",
+        "Selected: 曲名 3 & <夜>"
+      ],
+      [
+        "og:image",
+        "https://music.example/share/img/fixture-cover"
+      ],
+      [
+        "oembed",
+        "https://embed.example/oembed/album/3.json"
+      ]
+    ],
+    "oembed": {
+      "version": "1.0",
+      "type": "link",
+      "title": "Collection",
+      "provider_name": "musicembed",
+      "provider_url": "https://music.example",
+      "url": "https://embed.example/share/album/3"
+    },
+    "browser": "https://music.example/share/album"
+  },
+  "/share/playlist": {
+    "tags": [
+      [
+        "og:title",
+        "Collection"
+      ],
+      [
+        "og:description",
+        "24 tracks | 29:16\n\n▸ 01. 曲名 1 & <夜> - Artist A | 1:01\n\n02. 曲名 2 & <夜> - Artist B | 1:02\n03. 曲名 3 & <夜> - Artist A | 1:03\n04. 曲名 4 & <夜> - Artist B | 1:04\n05. 曲名 5 & <夜> - Artist A | 1:05\n06. 曲名 6 & <夜> - Artist B | 1:06\n07. 曲名 7 & <夜> - Artist A | 1:07\n… 17 more tracks"
+      ],
+      [
+        "og:site_name",
+        "musicembed"
+      ],
+      [
+        "og:url",
+        "https://embed.example/share/playlist"
+      ],
+      [
+        "theme-color",
+        "#667085"
+      ],
+      [
+        "og:audio",
+        "https://music.example/share/s/fixture-1"
+      ],
+      [
+        "og:audio:type",
+        "audio/flac"
+      ],
+      [
+        "og:audio:secure_url",
+        "https://music.example/share/s/fixture-1"
+      ],
+      [
+        "og:audio:alt",
+        "Selected: 曲名 1 & <夜>"
+      ],
+      [
+        "og:image",
+        "https://music.example/share/img/fixture-cover"
+      ],
+      [
+        "oembed",
+        "https://embed.example/oembed/playlist.json"
+      ]
+    ],
+    "oembed": {
+      "version": "1.0",
+      "type": "link",
+      "title": "Collection",
+      "provider_name": "musicembed",
+      "provider_url": "https://music.example",
+      "url": "https://embed.example/share/playlist"
+    },
+    "browser": "https://music.example/share/playlist"
+  },
+  "/share/playlist/1": {
+    "tags": [
+      [
+        "og:title",
+        "Collection"
+      ],
+      [
+        "og:description",
+        "24 tracks | 29:16\n\n▸ 01. 曲名 1 & <夜> - Artist A | 1:01\n\n02. 曲名 2 & <夜> - Artist B | 1:02\n03. 曲名 3 & <夜> - Artist A | 1:03\n04. 曲名 4 & <夜> - Artist B | 1:04\n05. 曲名 5 & <夜> - Artist A | 1:05\n06. 曲名 6 & <夜> - Artist B | 1:06\n07. 曲名 7 & <夜> - Artist A | 1:07\n… 17 more tracks"
+      ],
+      [
+        "og:site_name",
+        "musicembed"
+      ],
+      [
+        "og:url",
+        "https://embed.example/share/playlist/1"
+      ],
+      [
+        "theme-color",
+        "#667085"
+      ],
+      [
+        "og:audio",
+        "https://music.example/share/s/fixture-1"
+      ],
+      [
+        "og:audio:type",
+        "audio/flac"
+      ],
+      [
+        "og:audio:secure_url",
+        "https://music.example/share/s/fixture-1"
+      ],
+      [
+        "og:audio:alt",
+        "Selected: 曲名 1 & <夜>"
+      ],
+      [
+        "og:image",
+        "https://music.example/share/img/fixture-cover"
+      ],
+      [
+        "oembed",
+        "https://embed.example/oembed/playlist/1.json"
+      ]
+    ],
+    "oembed": {
+      "version": "1.0",
+      "type": "link",
+      "title": "Collection",
+      "provider_name": "musicembed",
+      "provider_url": "https://music.example",
+      "url": "https://embed.example/share/playlist/1"
+    },
+    "browser": "https://music.example/share/playlist"
+  },
+  "/share/playlist/13": {
+    "tags": [
+      [
+        "og:title",
+        "Collection"
+      ],
+      [
+        "og:description",
+        "24 tracks | 29:16\n\n… 9 earlier tracks\n10. 曲名 10 & <夜> - Artist B | 1:10\n11. 曲名 11 & <夜> - Artist A | 1:11\n12. 曲名 12 & <夜> - Artist B | 1:12\n\n▸ 13. 曲名 13 & <夜> - Artist A | 1:13\n\n14. 曲名 14 & <夜> - Artist B | 1:14\n15. 曲名 15 & <夜> - Artist A | 1:15\n16. 曲名 16 & <夜> - Artist B | 1:16\n… 8 more tracks"
+      ],
+      [
+        "og:site_name",
+        "musicembed"
+      ],
+      [
+        "og:url",
+        "https://embed.example/share/playlist/13"
+      ],
+      [
+        "theme-color",
+        "#667085"
+      ],
+      [
+        "og:audio",
+        "https://music.example/share/s/fixture-13"
+      ],
+      [
+        "og:audio:type",
+        "audio/flac"
+      ],
+      [
+        "og:audio:secure_url",
+        "https://music.example/share/s/fixture-13"
+      ],
+      [
+        "og:audio:alt",
+        "Selected: 曲名 13 & <夜>"
+      ],
+      [
+        "og:image",
+        "https://music.example/share/img/fixture-cover"
+      ],
+      [
+        "oembed",
+        "https://embed.example/oembed/playlist/13.json"
+      ]
+    ],
+    "oembed": {
+      "version": "1.0",
+      "type": "link",
+      "title": "Collection",
+      "provider_name": "musicembed",
+      "provider_url": "https://music.example",
+      "url": "https://embed.example/share/playlist/13"
+    },
+    "browser": "https://music.example/share/playlist"
+  },
+  "/share/playlist/24": {
+    "tags": [
+      [
+        "og:title",
+        "Collection"
+      ],
+      [
+        "og:description",
+        "24 tracks | 29:16\n\n… 17 earlier tracks\n18. 曲名 18 & <夜> - Artist B | 1:18\n19. 曲名 19 & <夜> - Artist A | 1:19\n20. 曲名 20 & <夜> - Artist B | 1:20\n21. 曲名 21 & <夜> - Artist A | 1:21\n22. 曲名 22 & <夜> - Artist B | 1:22\n23. 曲名 23 & <夜> - Artist A | 1:23\n\n▸ 24. 曲名 24 & <夜> - Artist B | 1:24"
+      ],
+      [
+        "og:site_name",
+        "musicembed"
+      ],
+      [
+        "og:url",
+        "https://embed.example/share/playlist/24"
+      ],
+      [
+        "theme-color",
+        "#667085"
+      ],
+      [
+        "og:audio",
+        "https://music.example/share/s/fixture-24"
+      ],
+      [
+        "og:audio:type",
+        "audio/flac"
+      ],
+      [
+        "og:audio:secure_url",
+        "https://music.example/share/s/fixture-24"
+      ],
+      [
+        "og:audio:alt",
+        "Selected: 曲名 24 & <夜>"
+      ],
+      [
+        "og:image",
+        "https://music.example/share/img/fixture-cover"
+      ],
+      [
+        "oembed",
+        "https://embed.example/oembed/playlist/24.json"
+      ]
+    ],
+    "oembed": {
+      "version": "1.0",
+      "type": "link",
+      "title": "Collection",
+      "provider_name": "musicembed",
+      "provider_url": "https://music.example",
+      "url": "https://embed.example/share/playlist/24"
+    },
+    "browser": "https://music.example/share/playlist"
+  }
+}

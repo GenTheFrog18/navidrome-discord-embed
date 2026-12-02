@@ -1,0 +1,24 @@
+[Unit]
+Description=Navidrome Discord Embed
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=musicembed
+Group=musicembed
+EnvironmentFile=/etc/musicembed/musicembed.env
+ExecStart=/usr/local/bin/musicembed
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=12
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

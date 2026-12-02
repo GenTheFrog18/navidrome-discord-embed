@@ -1,0 +1,10 @@
+/.env
+/*.env
+/*.log
+/musicembed
+/dist/
+__pycache__/
+*.zip
+*.tar.gz
+*.test
+*.out
