@@ -4,6 +4,8 @@ A little utility I made to share music from my Navidrome library on Discord with
 I made this for myself. I wanted to share a song from my library and have it be listenable directly on Discord. I'm putting it here in case anyone else finds it useful.
 
 It takes an existing Navidrome public share and turns it into an embed with a native audio player, track information, artwork, and an accent color picked from the artwork. Albums and playlists also get a track listing, with one track playable at a time.
+![single](screenshot/osint.png)
+![multiple](screenshot/mikuhop.png)
 
 Btw I originally had this called musicembed, and Im too lazy to change the internal name so you have to deal with it.
 
