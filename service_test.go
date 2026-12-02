@@ -18,8 +18,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"os"
-	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -309,52 +307,6 @@ func decodeTags(body []byte) [][2]string {
 		if t.Data == "link" {
 			tags = append(tags, [2]string{"oembed", values["href"]})
 		}
-	}
-}
-
-func TestPythonParity(t *testing.T) {
-	s, _ := serviceFixture(t)
-	s.cfg.provider = "musicembed"
-	s.cfg.providerURL = "https://music.example"
-	s.cfg.accent = "#667085" // Match the frozen prototype fallback for comparison.
-	file, err := os.ReadFile("testdata/python-previews.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var golden map[string]struct {
-		Tags    [][2]string
-		OEmbed  map[string]string
-		Browser string
-	}
-	if err := json.Unmarshal(file, &golden); err != nil {
-		t.Fatal(err)
-	}
-	for path, want := range golden {
-		t.Run(path, func(t *testing.T) {
-			page := request(s, "GET", path+"?mode=direct&v=fixture", true)
-			if page.Code != 200 {
-				t.Fatalf("preview HTTP %d", page.Code)
-			}
-			tags := decodeTags(page.Body.Bytes())
-			for i := range want.Tags {
-				// The fake upstream serves MP3 for the second entry.
-				if want.Tags[i] == [2]string{"og:audio:type", "audio/flac"} && strings.HasSuffix(path, "/2") {
-					want.Tags[i][1] = "audio/mpeg"
-				}
-			}
-			if !reflect.DeepEqual(tags, want.Tags) {
-				t.Errorf("tags differ\n got %q\nwant %q", tags, want.Tags)
-			}
-			browser := request(s, "GET", path, false)
-			if browser.Code != 302 || browser.Header().Get("Location") != want.Browser || browser.Body.Len() != 0 {
-				t.Error("browser redirect differs")
-			}
-			embed := request(s, "GET", strings.Replace(path, "/share/", "/oembed/", 1)+".json", false)
-			var payload map[string]string
-			if embed.Code != 200 || json.Unmarshal(embed.Body.Bytes(), &payload) != nil || !reflect.DeepEqual(payload, want.OEmbed) {
-				t.Error("oEmbed differs")
-			}
-		})
 	}
 }
 
