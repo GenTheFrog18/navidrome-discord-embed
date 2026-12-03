@@ -5,6 +5,11 @@ I made this for myself. I wanted to share a song from my library and have it be 
 
 It takes an existing Navidrome public share and turns it into an embed with a native audio player, track information, artwork, and an accent color picked from the artwork. Albums and playlists also get a track listing, with one track playable at a time.
 
+![single](screenshot/osint.png)
+![multiple](screenshot/mikuhop.png)
+
+This uses Discord's native Open Graph audio support (og:audio), which was implemented back in October 2026, as confirmed by a Discord developer in [this discussion](https://github.com/discord/discord-api-docs/discussions/3262).
+
 Btw I originally had this called musicembed, and Im too lazy to change the internal name so you have to deal with it.
 
 Oh yeah I used an agent to do the migration from python to go (go version is much faster), I havent checked how nasty the code is, good luck o7.
@@ -115,7 +120,7 @@ That plays the third track in the share, not necessarily track 3 of the original
 
 The simplest workaround I found was to create a transcoded share in Navidrome itself (feishin doesn't yet support this). MP3 at 320 kbps worked for me.
 
-**Multiple tracks** I tried putting more than one audio player in an embed, but this implementation is already janky af and I couldn't get Discord to display them. That's why the track selector exists. Longer track lists are shortened around the selected song so it doesn't disappear from the preview.
+**Multiple tracks.** I tried putting more than one audio player in an embed, but couldn't get Discord to display them. That's why the track selector exists. Longer track lists are shortened around the selected song so it doesn't disappear from the preview.
 
 **The layout** There's only so much you can do with Open Graph metadata. Discord decides the size of the player, how the artwork is placed, whether the title is clickable, and how things look on mobile. I tried a few other approaches, including Component Embeds, but the native audio player keeps breaking if I try those. This layout is the compromise I ended up with.
 
@@ -123,7 +128,9 @@ The simplest workaround I found was to create a transcoded share in Navidrome it
 
 **A note on timeouts** The overall resolution timeout is configurable, but each required upstream operation currently has a separate hardcoded two second cap. This includes the small request used to determine the audio format. If Navidrome is slow to respond, particularly on a cold transcode, this may result in a 504 even if you increase `RESOLVE_TIMEOUT`. The timeout itself is fine for me and idk if it needs to be changed, but if you encounter problems, maybe tinker with that.
 
-**Compatibility** This relies on Navidrome's public share page and M3U playlist format, and on Discord's link preview behavior. I developed it against Navidrome 0.64.2, but haven't tested on other versions or other audio formats except flac and mp3. If discord changes their embed behavior, this could very easily break. Honestly this even working is itself a miracle, I couldn't find documentations regarding embedding audio.
+**Compatibility.** This relies on Navidrome's public share page and M3U playlist format, and on Discord's link preview behavior. I developed it against Navidrome 0.64.2, but haven't tested on other versions or other audio formats except FLAC and MP3.
+
+When I initially made this, I wasn't even sure if Open Graph audio embeds were an intended feature because I couldn't find any documentation about them, turns out they are! There are still some quirks and limitations that I haven't figured out though.
 
 ## License
 
