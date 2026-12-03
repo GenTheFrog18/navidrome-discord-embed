@@ -1,3 +1,13 @@
+// service_test.go is the automated test suite for the musicembed service.
+//
+// It uses fake Navidrome HTTP servers and synthetic data to check routing,
+// share resolution, track selection, embed generation, artwork handling,
+// authorization boundaries, limits, timeouts and failure cases. It is test
+// code only; the running service does not read this file.
+//
+// Passing these tests does not prove that every Discord client, a real
+// Navidrome instance, or a production deployment will behave correctly.
+// Those require separate live verification.
 package main
 
 import (
