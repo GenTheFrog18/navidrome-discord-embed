@@ -137,8 +137,10 @@ func dominantColor(img image.Image) string {
 	return fmt.Sprintf("#%02x%02x%02x", r, g, b)
 }
 
-// The v0.65.0 player uses the published, parent-bound track token under its
-// public image route. Keep the path encoding, and use only its fixed options.
+// Supported Navidrome public players use the published, parent-bound track
+// token under their public image route. Keep the path encoding, and use only
+// the fixed options. The caller has already validated the share membership;
+// inspectArtwork verifies that this capability actually returns an image.
 func (c config) playerArtwork(share *resolved) *resource {
 	stream := share.audio
 	if !share.info.playerArt || stream == nil || strings.Count(stream.opaqueID, ".") != 2 {

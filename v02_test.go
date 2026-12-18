@@ -104,7 +104,7 @@ func TestV02Modes(t *testing.T) {
 				if len(tags) != 3 || strings.Contains(w.Body.String(), "<title>") {
 					t.Fatal("nonminimal audio path", tags)
 				}
-			} else if !strings.HasSuffix(tags["og:url"], "?debug") || !strings.Contains(tags["og:description"], "Debug:") {
+			} else if !strings.HasSuffix(tags["og:url"], "?debug") || strings.Contains(tags["og:description"], "Debug:") || !strings.Contains(tags["og:description"], "Audio ") {
 				t.Fatal("debug identity", tags)
 			}
 			if mode == "/c" && (tags["twitter:card"] != "summary_large_image" || tags["og:title"] != "Album" || tags["theme-color"] == "") {
@@ -120,7 +120,7 @@ func TestV02Modes(t *testing.T) {
 			t.Fatal("invalid debug leaked")
 		}
 	}
-	if w := request(s, "GET", "/share/album/2/n?debug=", true); !strings.Contains(w.Body.String(), "Debug: Audio not requested.") {
+	if w := request(s, "GET", "/share/album/2/n?debug=", true); !strings.Contains(w.Body.String(), "Audio not requested.") || strings.Contains(w.Body.String(), "Debug:") {
 		t.Fatal("empty value flag")
 	}
 	for _, p := range []string{"/x", "/T", "/a/2", "/2/n/t", "/2/n/", "/3/4/c", "/4/a", "/%61", "/0/n", "/10001/n"} {
@@ -207,7 +207,7 @@ func TestV02DebugWindow(t *testing.T) {
 	for i := range tracks {
 		tracks[i] = track{Title: strings.Repeat("夜<>", 140), Artist: strings.Repeat("演者", 100)}
 	}
-	const diagnostic = "Debug: Audio probe timed out."
+	const diagnostic = "Audio probe timed out."
 	for _, i := range []int{0, 50, 99} {
 		d := collectionWindow(shareInfo{Tracks: tracks}, i, descriptionBytes-len(diagnostic)-1, descriptionLines-1) + "\n" + diagnostic
 		if !utf8.ValidString(d) || !fitsDescription(d) || !strings.Contains(d, fmt.Sprintf("▸ %02d.", i+1)) {
@@ -219,6 +219,7 @@ func TestV02DebugWindow(t *testing.T) {
 func TestV02PlayerArtwork(t *testing.T) {
 	s, f := serviceFixture(t)
 	info := referenceShare("album")
+	appVersion := "0.65.0 (fixture)"
 	for i := range info.Tracks {
 		info.Tracks[i].ID = "fixture." + base64.RawURLEncoding.EncodeToString([]byte("{\"sid\":\"album\"}")) + fmt.Sprintf(".%d", i)
 	}
@@ -229,7 +230,7 @@ func TestV02PlayerArtwork(t *testing.T) {
 		case r.URL.Path == "/share/album":
 			w.Header().Set("Content-Type", "text/html")
 			fmt.Fprint(w, shareMarkup(info, "https://music.example/share/img/fixture-cover", false),
-				"<script>window.__APP_CONFIG__ = {\"version\":\"0.65.0 (fixture)\"};</script>")
+				"<script>window.__APP_CONFIG__ = {\"version\":\"", appVersion, "\"};</script>")
 		case r.URL.Path == "/share/album/m3u":
 			w.Header().Set("Content-Type", "audio/x-mpegurl")
 			fmt.Fprintln(w, "#EXTM3U")
@@ -267,6 +268,24 @@ func TestV02PlayerArtwork(t *testing.T) {
 			t.Fatal(tc, w.Code, tags)
 		}
 	}
+	for _, tc := range []struct {
+		version string
+		art     string
+		accent  string
+	}{
+		{"0.62.0", info.Tracks[1].ID, "#3355aa"},
+		{"0.66.0", info.Tracks[1].ID, "#3355aa"},
+		{"0.61.2", "fixture-cover", "#bb4433"},
+		{"unknown", "fixture-cover", "#bb4433"},
+	} {
+		appVersion = tc.version
+		w := request(s, "GET", "/share/album/2/n", true)
+		tags := previewTags(w.Body.Bytes())
+		if w.Code != 200 || !strings.Contains(tags["og:image"], "/share/img/"+tc.art) || tags["theme-color"] != tc.accent {
+			t.Fatalf("version %q selected artwork: %v", tc.version, tags)
+		}
+	}
+	appVersion = "0.65.0 (fixture)"
 	if f.images.Load() != 4 || f.media.Load() != 0 {
 		t.Fatal("cache or bounded work", f.images.Load(), f.media.Load())
 	}
@@ -275,6 +294,28 @@ func TestV02PlayerArtwork(t *testing.T) {
 		w := request(s, "GET", "/share/album/2/n", true)
 		if previewTags(w.Body.Bytes())["theme-color"] != tc.color || f.images.Load() != 4 {
 			t.Fatal("fixed/none behavior")
+		}
+	}
+}
+
+func TestSelectedArtworkCompatibility(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		want    bool
+	}{
+		{"0.61.2", false},
+		{"0.62.0", true},
+		{"v0.63.2", true},
+		{"0.64.2 (fixture)", true},
+		{"0.65.0", true},
+		{"0.66.0", true},
+		{"1.0.0", true},
+		{"", false},
+		{"0.65", false},
+		{"0.65.0-beta1", false},
+	} {
+		if got := selectedArtworkSupported(tc.version); got != tc.want {
+			t.Errorf("selectedArtworkSupported(%q)=%v, want %v", tc.version, got, tc.want)
 		}
 	}
 }

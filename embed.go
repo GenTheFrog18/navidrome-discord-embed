@@ -227,19 +227,19 @@ func collectionWindow(info shareInfo, selected, maxBytes, maxLines int) string {
 func (m mediaProbe) diagnostic(capBytes int64) string {
 	switch m.reason {
 	case sizeLimit:
-		return fmt.Sprintf("Debug: Audio exceeds size limit (%.1f / %d MiB).", float64(m.size)/(1<<20), capBytes/(1<<20))
+		return fmt.Sprintf("Audio exceeds size limit (%.1f / %d MiB).", float64(m.size)/(1<<20), capBytes/(1<<20))
 	case probeTimeout:
-		return "Debug: Audio probe timed out."
+		return "Audio probe timed out."
 	case audioUnavailable:
-		return "Debug: Audio temporarily unavailable."
+		return "Audio temporarily unavailable."
 	case unsupportedFormat:
-		return "Debug: Unsupported audio type."
+		return "Unsupported audio type."
 	case unknownSize:
-		return "Debug: Audio size unknown; attempting playback."
+		return "Audio size unknown; attempting playback."
 	case audioEligible:
-		return fmt.Sprintf("Debug: Audio eligible (%.1f MiB).", float64(m.size)/(1<<20))
+		return fmt.Sprintf("Audio eligible (%.1f MiB).", float64(m.size)/(1<<20))
 	case audioNotRequested:
-		return "Debug: Audio not requested."
+		return "Audio not requested."
 	default:
 		return ""
 	}

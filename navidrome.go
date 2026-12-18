@@ -53,6 +53,37 @@ type shareInfo struct {
 	playerArt   bool
 }
 
+// selectedArtworkSupported reports the first Navidrome release whose public
+// share stream capabilities carry the parent share ID needed for safe
+// per-track artwork lookup. The route and token are still verified by the
+// actual artwork request; this version check only avoids constructing the
+// newer capability URL for older public-share implementations.
+//
+// Source compatibility was checked against Navidrome v0.62.0, v0.63.2,
+// v0.64.2 and v0.65.0. Versions before v0.62.0 did not include the parent
+// share claim in the generated media capability. Newer versions are accepted
+// provisionally and fall back to share artwork if the capability is rejected
+// or returns an invalid image.
+func selectedArtworkSupported(version string) bool {
+	version = strings.TrimSpace(strings.TrimPrefix(version, "v"))
+	fields := strings.Fields(version)
+	if len(fields) == 0 {
+		return false
+	}
+	version = fields[0]
+	parts := strings.Split(version, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	major, errMajor := strconv.Atoi(parts[0])
+	minor, errMinor := strconv.Atoi(parts[1])
+	patch, errPatch := strconv.Atoi(parts[2])
+	if errMajor != nil || errMinor != nil || errPatch != nil || major < 0 || minor < 0 || patch < 0 {
+		return false
+	}
+	return major > 0 || major == 0 && minor >= 62
+}
+
 // Navidrome's JWT-shaped stream capabilities carry the parent share ID.
 // Compare that hint in addition to the full ordered tokens. Navidrome still
 // verifies the signature and serves or denies the media probe.
@@ -164,8 +195,7 @@ func parseShare(page []byte) (shareInfo, string, bool) {
 				var app struct {
 					Version string `json:"version"`
 				}
-				playerArt = !appSeen && scriptJSON(body[len(appMarker):], &app) &&
-					strings.TrimPrefix(strings.SplitN(app.Version, " ", 2)[0], "v") == "0.65.0"
+				playerArt = !appSeen && scriptJSON(body[len(appMarker):], &app) && selectedArtworkSupported(app.Version)
 				appSeen = true
 				continue
 			}
