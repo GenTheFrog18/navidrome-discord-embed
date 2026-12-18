@@ -16,7 +16,7 @@ Oh yeah I used an agent to do the migration from python to go (go version is muc
 
 ## Installation
 
-It's a single Go binary. I run mine inside an alpine container with 128MB of ram because it really doesnt need much.
+It's a single Go binary. I run mine inside an alpine container with 128MB of ram because it really doesnt need much (the entire container on idle takes 4.5MiB, 8MiB when if i spam the embed).
 
 Download the binary from [Releases](../../releases), verify its checksum, and install it as `musicembed`:
 
