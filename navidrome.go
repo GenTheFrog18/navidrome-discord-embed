@@ -478,8 +478,9 @@ func (s *service) probe(ctx context.Context, r *resource) (result mediaProbe) {
 	case 400, 401, 403, 404, 410:
 		return fail(upstreamStatus(resp.StatusCode))
 	}
-	if !identityEncoding(resp) ||
-		(len(resp.TransferEncoding) != 0 && (resp.ContentLength >= 0 || resp.Header.Get("Content-Length") != "")) {
+	// net/http handles wire framing and strips Content-Length from chunked
+	// responses. A chunked 200 has unknown length at this layer.
+	if !identityEncoding(resp) {
 		return fail(502)
 	}
 	switch resp.StatusCode {

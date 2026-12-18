@@ -28,6 +28,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -107,6 +108,18 @@ func TestImplicitBrowserOriginWarning(t *testing.T) {
 		{"mapped-loopback", "http://[::ffff:127.0.0.1]:4533", "", true},
 		{"link-local", "http://169.254.10.2:4533", "", true},
 		{"localhost", "http://localhost:4533", "", true},
+		{"localhost-subdomain", "http://music.localhost", "", true},
+		{"single-label", "http://fixture-nav", "", true},
+		{"local", "http://music.LoCaL", "", true},
+		{"lan", "http://music.lan", "", true},
+		{"internal", "http://music.internal", "", true},
+		{"home-arpa", "http://music.home.arpa", "", true},
+		{"cgnat-first", "http://100.64.0.0", "", true},
+		{"cgnat-last", "http://100.127.255.255", "", true},
+		{"cgnat-mapped", "http://[::ffff:100.64.0.5]", "", true},
+		{"below-cgnat", "http://100.63.255.255", "", false},
+		{"above-cgnat", "http://100.128.0.0", "", false},
+		{"public-suffix-lookalike", "https://notlocal.example", "", false},
 		{"public-literal", "http://198.51.100.7:4533", "", false},
 		{"public-host", "https://music.example", "", false},
 		{"explicit-browser", "http://10.0.0.7:4533", "https://music.example", false},
@@ -125,12 +138,18 @@ func TestImplicitBrowserOriginWarning(t *testing.T) {
 			}
 		})
 	}
-	values := map[string]string{"NAVIDROME_URL": "http://10.0.0.7:4533", "PUBLIC_URL": "https://embed.example"}
+	// Exercise root-dot normalization in the warning independently of URL validation.
+	for host, want := range map[string]bool{"FIXTURE.": true, "music.InTeRnAl.": true, "music.home.arpa.": true, "music.example.": false} {
+		if got := browserOriginNeedsWarning(config{internal: &url.URL{Host: host}}); got != want {
+			t.Errorf("warning for %q = %v, want %v", host, got, want)
+		}
+	}
+	values := map[string]string{"NAVIDROME_URL": "http://fixture-nav.internal:4533", "PUBLIC_URL": "https://embed.example"}
 	var out, diagnostics bytes.Buffer
 	if code := run([]string{"--check-config"}, func(k string) (string, bool) {
 		v, ok := values[k]
 		return v, ok
-	}, &out, &diagnostics); code != 0 || !strings.Contains(diagnostics.String(), "NAVIDROME_BROWSER_URL") || strings.Contains(diagnostics.String(), "10.0.0.7") {
+	}, &out, &diagnostics); code != 0 || !strings.Contains(diagnostics.String(), "NAVIDROME_BROWSER_URL") || strings.Contains(diagnostics.String(), "fixture-nav.internal") {
 		t.Fatalf("sanitized check-config warning: code=%d diagnostics=%q", code, diagnostics.String())
 	}
 	values["NAVIDROME_BROWSER_URL"] = "https://music.example"
@@ -564,6 +583,68 @@ func TestBoundedResponsesAndCancellation(t *testing.T) {
 		if w := request(s, "GET", "/share/single", true); w.Code != 502 {
 			t.Fatalf("oversize/encoding %d", w.Code)
 		}
+	}
+}
+
+func TestChunkedAudioLengthNormalization(t *testing.T) {
+	s, f := serviceFixture(t)
+	s.cfg.accent = "none"
+	closed := make(chan error, 1)
+	f.mutate = func(r *http.Request, w http.ResponseWriter) bool {
+		if r.URL.Path != "/share/s/fixture-1" {
+			return false
+		}
+		f.media.Add(1)
+		if r.Header.Get("Range") != "bytes=0-0" {
+			t.Error("missing one-byte Range request")
+		}
+		conn, wire, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return true
+		}
+		defer conn.Close()
+		conn.SetDeadline(time.Now().Add(3 * time.Second))
+		// Send a sample followed by an unfinished body. The client must close
+		// the probe without waiting for the rest of the audio.
+		fmt.Fprint(wire, "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nTransfer-Encoding: chunked\r\nContent-Length: 999999999\r\n\r\n1\r\nx\r\n")
+		if err := wire.Flush(); err != nil {
+			closed <- err
+			return true
+		}
+		_, err = wire.ReadByte()
+		closed <- err
+		return true
+	}
+	transport := s.client.Transport
+	s.client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		resp, err := transport.RoundTrip(req)
+		if err == nil && req.URL.Path == "/share/s/fixture-1" &&
+			(resp.ContentLength != -1 || resp.Header.Get("Content-Length") != "" ||
+				len(resp.TransferEncoding) != 1 || resp.TransferEncoding[0] != "chunked") {
+			t.Error("expected net/http to normalize to unknown-length chunked")
+		}
+		return resp, err
+	})
+	t.Cleanup(transport.(*http.Transport).CloseIdleConnections)
+	w := request(s, "GET", "/share/single?debug", true)
+	tags := previewTags(w.Body.Bytes())
+	if w.Code != 200 || tags["og:audio"] == "" ||
+		!strings.HasSuffix(tags["og:description"], "Audio size unknown; attempting playback.") {
+		t.Fatalf("normalized audio was not eligible: status=%d tags=%v", w.Code, tags)
+	}
+	select {
+	case err := <-closed:
+		if err != io.EOF {
+			t.Fatalf("expected the probe to close the unfinished body, got %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("probe body still open")
+	}
+	f.deny.Store(410)
+	w = request(s, "GET", "/share/single?debug", true)
+	if w.Code != 404 || len(previewTags(w.Body.Bytes())) != 0 || f.media.Load() != 1 {
+		t.Fatal("fresh authorization did not deny expired share before the audio probe")
 	}
 }
 

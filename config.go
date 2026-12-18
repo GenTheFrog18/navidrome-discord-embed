@@ -189,14 +189,19 @@ func readConfig(lookup func(string) (string, bool)) (config, error) {
 }
 
 func browserOriginNeedsWarning(c config) bool {
-	host := strings.ToLower(c.internal.Hostname())
-	if host == "localhost" || host == "localhost.localdomain" || strings.HasSuffix(host, ".localhost") {
+	host := strings.ToLower(strings.TrimSuffix(c.internal.Hostname(), "."))
+	if addr, err := netip.ParseAddr(host); err == nil {
+		addr = addr.Unmap()
+		cgnat := netip.MustParsePrefix("100.64.0.0/10")
+		return addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || cgnat.Contains(addr)
+	}
+	if !strings.Contains(host, ".") || host == "localhost.localdomain" || host == "home.arpa" {
 		return true
 	}
-	addr, err := netip.ParseAddr(host)
-	if err != nil {
-		return false
+	for _, suffix := range []string{".localhost", ".local", ".lan", ".internal", ".home.arpa"} {
+		if strings.HasSuffix(host, suffix) {
+			return true
+		}
 	}
-	addr = addr.Unmap()
-	return addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast()
+	return false
 }
