@@ -122,10 +122,10 @@ https://embed.example.com/share/abc123/3
 That plays the third track in the share, not necessarily track 3 of the original album. You don't need properly numbered track tags for this to work. An out of range selection returns a 404 and no embed.
 
 You can append a letter to the end of the share URL to change how the embed looks
-`/a`: Just the audio player
-`/n`: Regular embed without audio
-`/c`: Album information with a larger cover
-`/t`: Is for a share with multiple listing, shows the selected track only
+- `/a`: Just the audio player
+- `/n`: Regular embed without audio
+- `/c`: Album information with a larger cover
+- `/t`: Is for a share with multiple listing, shows the selected track only
 
 The track number always goes before the layout suffix. If the audio check fails in a way that allows a fallback, `/a` shows the regular embed without audio instead
 
