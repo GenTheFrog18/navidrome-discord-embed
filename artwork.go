@@ -21,6 +21,7 @@ const (
 	artworkPixels    = 1000000
 	artworkDimension = 4096
 	artworkBudget    = 750 * time.Millisecond
+	playerArtworkURL = "size=500&square=true"
 	colorEntries     = 256
 	colorTTL         = time.Hour
 )
@@ -153,7 +154,7 @@ func (c config) playerArtwork(share *resolved) *resource {
 	}
 	u := endpoint(c.browser, "/share/img/"+stream.opaqueID)
 	u.RawPath = c.browser.Path + "/share/img/" + part
-	u.RawQuery = "size=300&square=true"
+	u.RawQuery = playerArtworkURL
 	art, _ := c.resource(u.String(), "/share/img/")
 	return art
 }

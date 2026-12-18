@@ -239,7 +239,7 @@ func TestV02PlayerArtwork(t *testing.T) {
 			}
 		case strings.HasPrefix(r.URL.Path, "/share/img/fixture."):
 			f.images.Add(1)
-			if r.URL.RawQuery != "size=300&square=true" {
+			if r.URL.RawQuery != playerArtworkURL {
 				t.Error("wrong player artwork query")
 			}
 			w.Header().Set("Content-Type", "image/png")
