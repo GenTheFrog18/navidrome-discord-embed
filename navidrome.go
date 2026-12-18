@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"mime"
 	"net"
 	"net/http"
@@ -51,6 +50,7 @@ type shareInfo struct {
 	Artist      string  `json:"artist"`
 	AlbumArtist string  `json:"albumArtist"`
 	Tracks      []track `json:"tracks"`
+	playerArt   bool
 }
 
 // Navidrome's JWT-shaped stream capabilities carry the parent share ID.
@@ -86,15 +86,54 @@ type resolved struct {
 	mime           string
 }
 
+type audioReason string
+
+const (
+	audioNotRequested audioReason = "audio_not_requested"
+	audioEligible     audioReason = "audio_eligible"
+	unknownSize       audioReason = "unknown_size"
+	sizeLimit         audioReason = "size_limit"
+	probeTimeout      audioReason = "probe_timeout"
+	audioUnavailable  audioReason = "audio_unavailable"
+	unsupportedFormat audioReason = "unsupported_format"
+)
+
+type mediaProbe struct {
+	mime   string
+	size   int64 // -1 means the representation length is unknown.
+	reason audioReason
+	status int
+}
+
+// Bound optional work before the resolution deadline to leave room to render.
+const renderReserve = 100 * time.Millisecond
+
+func optionalDeadline(ctx context.Context, budget time.Duration) time.Time {
+	end := time.Now().Add(budget)
+	if deadline, ok := ctx.Deadline(); ok {
+		end = minTime(end, deadline.Add(-renderReserve))
+	}
+	return end
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
 func parseShare(page []byte) (shareInfo, string, bool) {
 	const marker = "window.__SHARE_INFO__"
+	const appMarker = "window.__APP_CONFIG__"
 	z := html.NewTokenizer(bytes.NewReader(page))
 	var info shareInfo
 	var artwork string
-	var script, found bool
+	var script, found, appSeen, playerArt bool
 	for {
 		switch z.Next() {
 		case html.ErrorToken:
+			info.playerArt = playerArt
 			return info, artwork, z.Err() == io.EOF && found && !script
 		case html.StartTagToken, html.SelfClosingTagToken:
 			t := z.Token()
@@ -121,25 +160,22 @@ func parseShare(page []byte) (shareInfo, string, bool) {
 				continue
 			}
 			body := bytes.TrimSpace(z.Raw())
+			if bytes.HasPrefix(body, []byte(appMarker)) {
+				var app struct {
+					Version string `json:"version"`
+				}
+				playerArt = !appSeen && scriptJSON(body[len(appMarker):], &app) &&
+					strings.TrimPrefix(strings.SplitN(app.Version, " ", 2)[0], "v") == "0.65.0"
+				appSeen = true
+				continue
+			}
 			if !bytes.HasPrefix(body, []byte(marker)) {
 				continue
 			}
 			if found {
 				return info, "", false
 			}
-			value := bytes.TrimSpace(body[len(marker):])
-			if len(value) == 0 || value[0] != '=' {
-				return info, "", false
-			}
-			value = bytes.TrimSpace(bytes.TrimSuffix(bytes.TrimSpace(value[1:]), []byte(";")))
-			if len(value) > 0 && value[0] == '"' {
-				var inner string
-				if json.Unmarshal(value, &inner) != nil {
-					return info, "", false
-				}
-				value = []byte(inner)
-			}
-			if json.Unmarshal(value, &info) != nil || len(info.Tracks) == 0 || len(info.Tracks) > maxTracks {
+			if !scriptJSON(body[len(marker):], &info) || len(info.Tracks) == 0 || len(info.Tracks) > maxTracks {
 				return info, "", false
 			}
 			for _, t := range info.Tracks {
@@ -150,6 +186,22 @@ func parseShare(page []byte) (shareInfo, string, bool) {
 			found = true
 		}
 	}
+}
+
+func scriptJSON(tail []byte, dst any) bool {
+	value := bytes.TrimSpace(tail)
+	if len(value) == 0 || value[0] != '=' {
+		return false
+	}
+	value = bytes.TrimSpace(bytes.TrimSuffix(bytes.TrimSpace(value[1:]), []byte(";")))
+	if len(value) > 0 && value[0] == '"' {
+		var inner string
+		if json.Unmarshal(value, &inner) != nil {
+			return false
+		}
+		value = []byte(inner)
+	}
+	return json.Unmarshal(value, dst) == nil
 }
 
 func playlistEntries(body []byte) ([]string, bool) {
@@ -360,64 +412,105 @@ func (s *service) metadata(ctx context.Context, u url.URL, stage string, types .
 	return nil, 502
 }
 
-func (s *service) probe(ctx context.Context, r *resource) (kind string, status int) {
+func (s *service) probe(ctx context.Context, r *resource) (result mediaProbe) {
 	start := time.Now()
 	read := 0
 	defer func() {
-		if s.log.Enabled(ctx, slog.LevelDebug) {
-			s.log.Debug("upstream", "stage", "media_probe", "status", status, "bytes", read, "elapsed", time.Since(start))
-		}
+		s.log.Debug("upstream", "stage", "media_probe", "status", result.status, "bytes", read, "elapsed", time.Since(start))
 	}()
-	ctx, cancel := context.WithTimeout(ctx, stageTimeout)
+	result.size = -1
+	fail := func(status int) mediaProbe {
+		result.status = status
+		return result
+	}
+	unavailable := func(reason audioReason) mediaProbe {
+		result.reason = reason
+		return fail(200)
+	}
+	fetchFailure := func(err error) mediaProbe {
+		status := upstreamFailure(err)
+		if ctx.Err() == nil && status == 504 {
+			return unavailable(probeTimeout)
+		}
+		return fail(status)
+	}
+	ctxProbe, cancel := context.WithDeadline(ctx, optionalDeadline(ctx, stageTimeout))
 	defer cancel()
-	resp, err := s.fetch(ctx, r.internal, true)
+	if ctxProbe.Err() != nil {
+		return fetchFailure(ctxProbe.Err())
+	}
+	resp, err := s.fetch(ctxProbe, r.internal, true)
 	if err != nil {
-		return "", upstreamFailure(err)
+		return fetchFailure(err)
 	}
 	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case 400, 401, 403, 404, 410:
+		return fail(upstreamStatus(resp.StatusCode))
+	}
+	if !identityEncoding(resp) ||
+		(len(resp.TransferEncoding) != 0 && (resp.ContentLength >= 0 || resp.Header.Get("Content-Length") != "")) {
+		return fail(502)
+	}
 	switch resp.StatusCode {
 	case 206:
 		rangeHeader := resp.Header.Values("Content-Range")
 		if len(rangeHeader) != 1 || !oneByteRange.MatchString(rangeHeader[0]) ||
 			(resp.ContentLength != -1 && resp.ContentLength != 1) {
-			return "", 502
+			return fail(502)
 		}
 		total := strings.TrimPrefix(rangeHeader[0], "bytes 0-0/")
 		if total != "*" {
-			if _, err := strconv.ParseInt(total, 10, 64); err != nil {
-				return "", 502
+			result.size, err = strconv.ParseInt(total, 10, 64)
+			if err != nil {
+				return fail(502)
 			}
 		}
 	case 200:
-		if len(resp.Header.Values("Content-Range")) != 0 {
-			return "", 502
+		if len(resp.Header.Values("Content-Range")) != 0 || resp.ContentLength == 0 || resp.ContentLength < -1 {
+			return fail(502)
 		}
+		result.size = resp.ContentLength
+	case 500, 502, 503, 504:
+		if resp.Header.Get("Location") == "" && len(resp.Header.Values("Content-Range")) == 0 {
+			return unavailable(audioUnavailable)
+		}
+		return fail(502)
 	default:
-		return "", upstreamStatus(resp.StatusCode)
+		return fail(upstreamStatus(resp.StatusCode))
 	}
-	kind = mediaType(resp)
-	if !audioMIME.MatchString(kind) || !identityEncoding(resp) {
-		return "", 502
+	kind := mediaType(resp)
+	if len(resp.Header.Values("Content-Type")) != 0 && kind == "" ||
+		kind == "text/html" || kind == "application/xhtml+xml" || kind == "application/json" {
+		// A login or error document is not a clean format mismatch.
+		return fail(502)
 	}
 	var sample [1]byte
 	read, err = io.ReadFull(resp.Body, sample[:])
 	if err != nil {
-		return "", upstreamFailure(err)
+		return fetchFailure(err)
 	}
 	if resp.StatusCode == 206 && resp.ContentLength == -1 {
 		n, err := io.ReadFull(resp.Body, sample[:])
 		read += n
 		if err != io.EOF {
 			if err != nil {
-				return "", upstreamFailure(err)
+				return fetchFailure(err)
 			}
-			return "", 502
+			return fail(502)
 		}
 	}
-	return kind, 200
+	if !audioMIME.MatchString(kind) {
+		return unavailable(unsupportedFormat)
+	}
+	result.mime, result.reason = kind, audioEligible
+	if result.size < 0 {
+		result.reason = unknownSize
+	}
+	return fail(200)
 }
 
-func (s *service) resolve(ctx context.Context, route route, withMedia bool) (resolved, int) {
+func (s *service) resolve(ctx context.Context, route route) (resolved, int) {
 	var result resolved
 	path := "/share/" + route.id
 	page, status := s.metadata(ctx, endpoint(s.cfg.internal, path), "share", "text/html", "application/xhtml+xml")
@@ -450,12 +543,6 @@ func (s *service) resolve(ctx context.Context, route route, withMedia bool) (res
 		}
 	}
 	result.info, result.index = info, route.index
-	if withMedia {
-		result.mime, status = s.probe(ctx, result.audio)
-		if status != 200 {
-			return resolved{}, status
-		}
-		result.artwork, _ = s.cfg.resource(art, "/share/img/")
-	}
+	result.artwork, _ = s.cfg.resource(art, "/share/img/")
 	return result, 200
 }

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,9 +23,10 @@ const (
 )
 
 type route struct {
-	kind, id string
-	index    int
-	explicit bool
+	kind, id, mode string
+	index          int
+	explicit       bool
+	debug          bool
 }
 
 var shareID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
@@ -53,6 +55,18 @@ func parseRoute(path string) (route, bool) {
 	}
 	r := route{kind: kind, id: id, explicit: explicit}
 	if explicit {
+		segments := strings.SplitN(n, "/", 3)
+		switch last := segments[len(segments)-1]; last {
+		case "a", "n", "c", "t":
+			r.mode = last
+			if len(segments) == 1 {
+				r.explicit = false
+			} else if len(segments) == 2 {
+				n = segments[0]
+			}
+		}
+	}
+	if r.explicit {
 		if len(n) > 9 || !digits.MatchString(n) {
 			return route{}, false
 		}
@@ -66,14 +80,33 @@ func parseRoute(path string) (route, bool) {
 }
 
 func (r route) suffix() string {
+	suffix := ""
 	if r.explicit {
-		return "/" + strconv.Itoa(r.index+1)
+		suffix = "/" + strconv.Itoa(r.index+1)
 	}
-	return ""
+	if r.mode != "" {
+		suffix += "/" + r.mode
+	}
+	return suffix
 }
 
 func (r route) sharePath() string  { return "/share/" + r.id + r.suffix() }
 func (r route) oembedPath() string { return "/oembed/" + r.id + r.suffix() + ".json" }
+
+func (r route) previewURL(c config) url.URL {
+	u := endpoint(c.public, r.sharePath())
+	u.ForceQuery, u.RawQuery = false, ""
+	if r.debug {
+		u.RawQuery = "debug"
+	}
+	return u
+}
+
+func debugFlag(raw string) bool {
+	query, err := url.ParseQuery(raw)
+	values := query["debug"]
+	return err == nil && len(values) == 1 && values[0] == ""
+}
 
 type service struct {
 	cfg                   config
@@ -162,14 +195,15 @@ func (s *service) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	ctx, cancel := context.WithTimeout(req.Context(), s.cfg.timeout)
 	defer cancel()
 	isCrawler := strings.Contains(strings.ToLower(req.UserAgent()), "discordbot")
-	data, outcome := s.resolve(ctx, r, class == "share" && isCrawler)
+	r.debug = class == "share" && debugFlag(req.URL.RawQuery)
+	data, outcome := s.resolve(ctx, r)
 	if outcome != 200 {
 		fail(outcome)
 		return
 	}
 	if class == "oembed" {
-		canonical := endpoint(s.cfg.public, r.sharePath())
-		body, err := json.Marshal(providerEmbed{"1.0", "link", collectionTitle(data.info), s.cfg.provider, s.cfg.providerURL, canonical.String()})
+		canonical := r.previewURL(s.cfg)
+		body, err := json.Marshal(providerEmbed{"1.0", "link", presentationTitle(r, data), s.cfg.provider, s.cfg.providerURL, canonical.String()})
 		if err != nil {
 			fail(500)
 			return
@@ -185,9 +219,39 @@ func (s *service) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		respond(w, req, status, "text/plain; charset=utf-8", nil)
 		return
 	}
-	accent := s.accent(ctx, &data)
+	probe := mediaProbe{size: -1, reason: audioNotRequested}
+	capBytes := s.cfg.maxPreview
+	if r.mode == "a" {
+		capBytes = s.cfg.maxAudioOnly
+	}
+	if r.mode != "n" && r.mode != "c" {
+		probe = s.probe(ctx, data.audio)
+		if probe.status != 200 {
+			fail(probe.status)
+			return
+		}
+		if probe.mime != "" && capBytes != 0 && probe.size > capBytes {
+			probe.mime, probe.reason = "", sizeLimit
+		}
+		if probe.mime == "" {
+			s.log.Info("audio omitted", "reason", probe.reason)
+		}
+	}
+	data.mime = probe.mime
+	accent := ""
+	if r.mode != "a" || data.mime == "" {
+		accent = s.accent(ctx, &data, r.mode == "c")
+	}
+	if err := ctx.Err(); err != nil {
+		fail(upstreamFailure(err))
+		return
+	}
+	diagnostic := ""
+	if r.debug {
+		diagnostic = probe.diagnostic(capBytes)
+	}
 	var body bytes.Buffer
-	if preview(&body, s.cfg, r, data, accent) != nil {
+	if preview(&body, s.cfg, r, data, accent, diagnostic) != nil {
 		fail(500)
 		return
 	}

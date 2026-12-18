@@ -8,6 +8,8 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -62,22 +64,35 @@ func (c *colorCache) put(key [32]byte, value string, now time.Time) {
 }
 
 func imageAccent(data []byte, mime string) string {
+	valid, accent := checkImage(data, mime, false, true)
+	if !valid {
+		return ""
+	}
+	return accent
+}
+
+func checkImage(data []byte, mime string, truncated, derive bool) (bool, string) {
 	reader := bytes.NewReader(data)
 	imageConfig, format, err := image.DecodeConfig(reader)
 	if err != nil || format != map[string]string{"image/png": "png", "image/jpeg": "jpeg", "image/webp": "webp"}[mime] {
-		return ""
+		return false, ""
 	}
 	width, height := imageConfig.Width, imageConfig.Height
-	if width < 1 || height < 1 || width > artworkDimension || height > artworkDimension ||
-		width*height > artworkPixels {
-		return ""
+	if width < 1 || height < 1 {
+		return false, ""
+	}
+	if truncated || width > artworkDimension || height > artworkDimension || width*height > artworkPixels {
+		return true, ""
 	}
 	reader.Reset(data)
 	img, _, err := image.Decode(reader)
 	if err != nil || img.Bounds().Dx() != width || img.Bounds().Dy() != height {
-		return ""
+		return false, ""
 	}
-	return dominantColor(img)
+	if !derive {
+		return true, ""
+	}
+	return true, dominantColor(img)
 }
 
 func dominantColor(img image.Image) string {
@@ -122,59 +137,125 @@ func dominantColor(img image.Image) string {
 	return fmt.Sprintf("#%02x%02x%02x", r, g, b)
 }
 
-func (s *service) accent(ctx context.Context, share *resolved) string {
+// The v0.65.0 player uses the published, parent-bound track token under its
+// public image route. Keep the path encoding, and use only its fixed options.
+func (c config) playerArtwork(share *resolved) *resource {
+	stream := share.audio
+	if !share.info.playerArt || stream == nil || strings.Count(stream.opaqueID, ".") != 2 {
+		return nil
+	}
+	prefix := c.browser.Path + "/share/s/"
+	part, ok := strings.CutPrefix(stream.public.EscapedPath(), prefix)
+	if !ok {
+		return nil
+	}
+	u := endpoint(c.browser, "/share/img/"+stream.opaqueID)
+	u.RawPath = c.browser.Path + "/share/img/" + part
+	u.RawQuery = "size=300&square=true"
+	art, _ := c.resource(u.String(), "/share/img/")
+	return art
+}
+
+func (s *service) accent(ctx context.Context, share *resolved, cover bool) string {
+	fixed := s.cfg.accent
 	switch s.cfg.accent {
-	case "none":
-		return ""
-	case "auto":
-	default:
-		return s.cfg.accent
+	case "none", "auto":
+		fixed = ""
 	}
-	if share.artwork == nil || ctx.Err() != nil {
-		return ""
+	auto := s.cfg.accent == "auto"
+	selected := s.cfg.playerArtwork(share)
+	if selected == nil && share.artwork == nil {
+		return fixed
 	}
-	start := time.Now()
-	if deadline, ok := ctx.Deadline(); ok && deadline.Sub(start) < 100*time.Millisecond {
-		return ""
+	if selected == nil && !auto && !cover {
+		// Preserve the old fixed/disabled share-cover behavior.
+		return fixed
 	}
-	key := sha256.Sum256([]byte(share.artwork.public.String()))
-	if color := s.colors.get(key, start); color != "" {
-		s.log.Debug("artwork", "result", "cache_hit")
-		return color
+	deferWork := func() string {
+		if cover {
+			share.artwork = nil // A large cover is only useful if verified.
+		}
+		if auto && share.artwork != nil {
+			return "#808080"
+		}
+		return fixed
+	}
+	deadline := optionalDeadline(ctx, artworkBudget)
+	if ctx.Err() != nil || time.Until(deadline) <= 0 {
+		return deferWork()
 	}
 	select {
 	case s.artSlots <- struct{}{}:
 		defer func() { <-s.artSlots }()
 	default:
-		return ""
+		return deferWork()
 	}
-	result := "unavailable"
-	defer func() { s.log.Debug("artwork", "result", result, "elapsed", time.Since(start)) }()
-	ctx, cancel := context.WithTimeout(ctx, artworkBudget)
+	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	resp, err := s.fetch(ctx, share.artwork.internal, false)
+	for _, candidate := range []*resource{selected, share.artwork} {
+		if candidate == nil {
+			continue
+		}
+		if ctx.Err() != nil {
+			return deferWork()
+		}
+		// Both candidates share the same deadline and admission slot.
+		// The existing share-level tag may survive a transient read timeout.
+		attempt := ctx
+		cancelAttempt := func() {}
+		if candidate == selected && share.artwork != nil {
+			// A slow candidate must leave time to verify the share cover.
+			attempt, cancelAttempt = context.WithTimeout(ctx, time.Until(deadline)*2/3)
+		}
+		ok, color := s.inspectArtwork(attempt, candidate, auto, candidate == share.artwork && !cover)
+		cancelAttempt()
+		if !ok {
+			continue
+		}
+		share.artwork = candidate
+		if !auto {
+			return fixed
+		}
+		if color == "" {
+			return "#808080"
+		}
+		return color
+	}
+	share.artwork = nil
+	return fixed
+}
+
+func (s *service) inspectArtwork(ctx context.Context, art *resource, auto, onTimeout bool) (ok bool, color string) {
+	start := time.Now()
+	defer func() { s.log.Debug("artwork", "available", ok, "derived", color != "", "elapsed", time.Since(start)) }()
+	key := sha256.Sum256([]byte(art.public.String()))
+	if cached := s.colors.get(key, start); cached != "" {
+		if auto {
+			return true, cached
+		}
+		return true, ""
+	}
+	resp, err := s.fetch(ctx, art.internal, false)
 	if err != nil {
-		return ""
+		return onTimeout && ctx.Err() != nil, ""
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		if resp.StatusCode >= 300 && resp.StatusCode < 500 {
-			share.artwork = nil
-		}
-		return ""
+	if resp.StatusCode != 200 || !identityEncoding(resp) || len(resp.Header.Values("Content-Range")) != 0 {
+		return false, ""
 	}
 	kind := mediaType(resp)
 	if kind != "image/png" && kind != "image/jpeg" && kind != "image/webp" {
-		return ""
+		return false, ""
 	}
-	body, status := boundedBody(resp, artworkBytes)
-	if status != 200 || ctx.Err() != nil {
-		return ""
+	// Keep the same read bound. Even for an oversized image, verify the
+	// format from a bounded prefix; never decode its full pixels for color.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, artworkBytes+1))
+	if err != nil || ctx.Err() != nil {
+		return onTimeout && ctx.Err() != nil, ""
 	}
-	if color := imageAccent(body, kind); color != "" {
+	ok, color = checkImage(body, kind, len(body) > artworkBytes, auto)
+	if color != "" {
 		s.colors.put(key, color, time.Now())
-		result = "derived"
-		return color
 	}
-	return ""
+	return ok, color
 }

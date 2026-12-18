@@ -19,6 +19,7 @@ type config struct {
 	listen, provider, providerURL, accent string
 	level                                 slog.Level
 	timeout                               time.Duration
+	maxPreview, maxAudioOnly              int64
 	browserImplicit                       bool
 }
 
@@ -168,6 +169,21 @@ func readConfig(lookup func(string) (string, bool)) (config, error) {
 	c.timeout, err = time.ParseDuration(get("RESOLVE_TIMEOUT", "5s"))
 	if err != nil || c.timeout < 500*time.Millisecond || c.timeout > 30*time.Second {
 		return invalid("RESOLVE_TIMEOUT", "must be a Go duration from 500ms to 30s")
+	}
+	const mib = 1 << 20
+	for _, limit := range []struct {
+		name, fallback string
+		dest           *int64
+	}{
+		{"MAX_PREVIEW_AUDIO_MIB", "32", &c.maxPreview},
+		{"MAX_AUDIO_ONLY_MIB", "39", &c.maxAudioOnly},
+	} {
+		value := get(limit.name, limit.fallback)
+		n, err := strconv.ParseUint(value, 10, 43)
+		if err != nil || !digits.MatchString(value) {
+			return invalid(limit.name, "must be a non-negative whole MiB value representable in signed bytes")
+		}
+		*limit.dest = int64(n) * mib
 	}
 	return c, nil
 }

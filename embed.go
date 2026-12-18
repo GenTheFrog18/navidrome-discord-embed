@@ -15,7 +15,12 @@ const (
 	descriptionLines = 20
 )
 
-var previewTemplate = template.Must(template.New("preview").Parse(`<!doctype html><html><head><meta charset="utf-8"><title>{{.Title}}</title>{{range .Tags}}{{if .Name}}<meta name="{{.Key}}" content="{{.Value}}">{{else}}<meta property="{{.Key}}" content="{{.Value}}">{{end}}{{end}}{{if .Discovery}}<link rel="alternate" type="application/json+oembed" href="{{.Discovery}}">{{end}}</head><body><p><a href="{{.Original}}">Open in Navidrome</a></p></body></html>`))
+var previewTemplate = template.Must(template.New("preview").Parse(`<!doctype html><html><head><meta charset="utf-8">{{if .Title}}<title>{{.Title}}</title>{{end}}{{range .Tags}}{{if .Name}}<meta name="{{.Key}}" content="{{.Value}}">{{else}}<meta property="{{.Key}}" content="{{.Value}}">{{end}}{{end}}{{if .Discovery}}<link rel="alternate" type="application/json+oembed" href="{{.Discovery}}">{{end}}</head><body>{{if .Original}}<p><a href="{{.Original}}">Open in Navidrome</a></p>{{end}}</body></html>`))
+
+type pagePreview struct {
+	Title, Original, Discovery string
+	Tags                       []tag
+}
 
 type tag struct {
 	Key, Value string
@@ -100,6 +105,11 @@ func fitsDescription(text string) bool {
 }
 
 func collectionDescription(info shareInfo, selected int) string {
+	return collectionWindow(info, selected, descriptionBytes, descriptionLines)
+}
+
+func collectionWindow(info shareInfo, selected, maxBytes, maxLines int) string {
+	fits := func(s string) bool { return len(s) <= maxBytes && strings.Count(s, "\n") < maxLines }
 	n := len(info.Tracks)
 	common := displayText(info.Tracks[0].Artist)
 	headingArtist := displayText(info.AlbumArtist)
@@ -175,7 +185,7 @@ func collectionDescription(info shareInfo, selected int) string {
 	}
 	row := rows[selected-startMin]
 	if n <= descriptionLines {
-		if full := render(0, n-1, headingArtist, row); fitsDescription(full) {
+		if full := render(0, n-1, headingArtist, row); fits(full) {
 			return full
 		}
 	}
@@ -188,7 +198,7 @@ func collectionDescription(info shareInfo, selected int) string {
 			if count < size || (count == size && diff >= balance) {
 				continue
 			}
-			if candidate := render(left, right, headingArtist, row); fitsDescription(candidate) {
+			if candidate := render(left, right, headingArtist, row); fits(candidate) {
 				best, size, balance = candidate, count, diff
 			}
 		}
@@ -201,11 +211,11 @@ func collectionDescription(info shareInfo, selected int) string {
 	if headingArtist != "" {
 		headingArtist = trimBytes(headingArtist, 64)
 	}
-	if fitsDescription(render(selected, selected, headingArtist, row)) {
+	if fits(render(selected, selected, headingArtist, row)) {
 		return render(selected, selected, headingArtist, row)
 	}
 	base := render(selected, selected, headingArtist, selectedPrefix+selectedDuration)
-	budget := descriptionBytes - len(base)
+	budget := maxBytes - len(base)
 	title := trimBytes(selectedTitle, budget)
 	artist := ""
 	if len(selectedArtist) <= budget-len(title) {
@@ -214,21 +224,80 @@ func collectionDescription(info shareInfo, selected int) string {
 	return render(selected, selected, headingArtist, selectedPrefix+title+artist+selectedDuration)
 }
 
-func preview(w io.Writer, c config, r route, data resolved, accent string) error {
+func (m mediaProbe) diagnostic(capBytes int64) string {
+	switch m.reason {
+	case sizeLimit:
+		return fmt.Sprintf("Debug: Audio exceeds size limit (%.1f / %d MiB).", float64(m.size)/(1<<20), capBytes/(1<<20))
+	case probeTimeout:
+		return "Debug: Audio probe timed out."
+	case audioUnavailable:
+		return "Debug: Audio temporarily unavailable."
+	case unsupportedFormat:
+		return "Debug: Unsupported audio type."
+	case unknownSize:
+		return "Debug: Audio size unknown; attempting playback."
+	case audioEligible:
+		return fmt.Sprintf("Debug: Audio eligible (%.1f MiB).", float64(m.size)/(1<<20))
+	case audioNotRequested:
+		return "Debug: Audio not requested."
+	default:
+		return ""
+	}
+}
+
+func presentationTitle(r route, data resolved) string {
+	selected := data.info.Tracks[data.index]
+	switch r.mode {
+	case "t":
+		return trackTitle(selected)
+	case "c":
+		if album := displayText(selected.Album); album != "" {
+			return album
+		}
+		return trackTitle(selected)
+	default:
+		return collectionTitle(data.info)
+	}
+}
+
+func preview(w io.Writer, c config, r route, data resolved, accent, diagnostic string) error {
+	var audioTags []tag
+	if data.mime != "" {
+		audio := data.audio.public
+		audioTags = append(audioTags, tag{"og:audio", audio.String(), false}, tag{"og:audio:type", data.mime, false})
+		if audio.Scheme == "https" {
+			audioTags = append(audioTags, tag{"og:audio:secure_url", audio.String(), false})
+		}
+	}
+	if r.mode == "a" && len(audioTags) > 0 {
+		// The requested path itself identifies this minimal preview.
+		return previewTemplate.Execute(w, pagePreview{Tags: audioTags})
+	}
 	original := endpoint(c.browser, "/share/"+r.id)
 	canonical := original.String()
 	info := data.info
 	selected := info.Tracks[data.index]
-	title, description := collectionTitle(info), ""
-	collection := len(info.Tracks) > 1
-	if collection {
-		description = collectionDescription(info, data.index)
-	} else {
-		album, artist := displayText(selected.Album), displayText(selected.Artist)
-		description = trimBytes(strings.Trim(album+"\n"+artist, "\n"), descriptionBytes)
+	title, description := trimBytes(presentationTitle(r, data), 70), ""
+	collection := len(info.Tracks) > 1 && r.mode != "t" && r.mode != "c"
+	maxBytes, maxLines := descriptionBytes, descriptionLines
+	if diagnostic != "" {
+		maxBytes -= len(diagnostic) + 1
+		maxLines--
 	}
-	if collection {
-		enhanced := endpoint(c.public, r.sharePath())
+	switch {
+	case collection:
+		description = collectionWindow(info, data.index, maxBytes, maxLines)
+	case r.mode == "c":
+		description = trimBytes(displayText(selected.Artist), maxBytes)
+	default:
+		album, artist := displayText(selected.Album), displayText(selected.Artist)
+		description = trimBytes(strings.Trim(album+"\n"+artist, "\n"), maxBytes)
+	}
+	if diagnostic != "" {
+		description = strings.TrimPrefix(description+"\n"+diagnostic, "\n")
+	}
+	if collection || r.mode != "" || r.debug {
+		enhanced := r.previewURL(c)
 		canonical = enhanced.String()
 	}
 	tags := []tag{{"og:title", title, false}}
@@ -244,26 +313,22 @@ func preview(w io.Writer, c config, r route, data resolved, accent string) error
 	if accent != "" {
 		tags = append(tags, tag{"theme-color", accent, true})
 	}
-	audio := data.audio.public
-	tags = append(tags, tag{"og:audio", audio.String(), false}, tag{"og:audio:type", data.mime, false})
-	if audio.Scheme == "https" {
-		tags = append(tags, tag{"og:audio:secure_url", audio.String(), false})
-	}
-	if collection {
+	tags = append(tags, audioTags...)
+	if collection && len(audioTags) > 0 {
 		tags = append(tags, tag{"og:audio:alt", "Selected: " + trackTitle(selected), false})
 	}
 	if data.artwork != nil {
 		tags = append(tags, tag{"og:image", data.artwork.public.String(), false})
+		if r.mode == "c" {
+			tags = append(tags, tag{"twitter:card", "summary_large_image", true})
+		}
 	}
 	discovery := ""
 	if c.providerURL != "" {
 		link := endpoint(c.public, r.oembedPath())
 		discovery = link.String()
 	}
-	return previewTemplate.Execute(w, struct {
-		Title, Original, Discovery string
-		Tags                       []tag
-	}{title, original.String(), discovery, tags})
+	return previewTemplate.Execute(w, pagePreview{title, original.String(), discovery, tags})
 }
 
 type providerEmbed struct {

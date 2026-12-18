@@ -218,7 +218,7 @@ func (f *fakeNav) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.(http.Flusher).Flush()
 		} else {
 			w.Header().Set("Content-Type", "audio/flac")
-			w.Header().Set("Content-Range", "bytes 0-0/100000000")
+			w.Header().Set("Content-Range", "bytes 0-0/1000000")
 			w.WriteHeader(206)
 		}
 		fmt.Fprint(w, "a")
@@ -514,7 +514,7 @@ func TestTransportIgnoresAmbientProxy(t *testing.T) {
 
 func TestBoundedResponsesAndCancellation(t *testing.T) {
 	s, f := serviceFixture(t)
-	s.cfg.timeout = 100 * time.Millisecond
+	s.cfg.timeout = 300 * time.Millisecond
 	// Signal when the handler observes cancellation, even for a 200 body.
 	cancelled := make(chan struct{})
 	f.mutate = func(r *http.Request, w http.ResponseWriter) bool {
@@ -641,8 +641,8 @@ func TestParseAndRange(t *testing.T) {
 		{"audio/mp4", "bytes 0-0/200", 206, 200}, {"audio/aac", "bytes 0-0/200", 206, 200},
 		{"audio/ogg", "bytes 0-0/200", 206, 200}, {"audio/opus", "bytes 0-0/200", 206, 200},
 		{"audio/flac", "bytes 0-1/200", 206, 502}, {"audio/flac", "bytes 0-0/0", 206, 502},
-		{"audio/flac", "bytes 0-0/200", 200, 502}, {"video/mp4", "", 200, 502}, {"application/json", "", 200, 502},
-		{"application/octet-stream", "", 200, 502}, {"text/html", "", 200, 502}, {"audio/", "", 200, 502},
+		{"audio/flac", "bytes 0-0/200", 200, 502}, {"video/mp4", "", 200, 200}, {"application/json", "", 200, 502},
+		{"application/octet-stream", "", 200, 200}, {"text/html", "", 200, 502}, {"audio/", "", 200, 502},
 	} {
 		f.mu.Lock()
 		f.mutate = func(r *http.Request, w http.ResponseWriter) bool {
@@ -658,7 +658,9 @@ func TestParseAndRange(t *testing.T) {
 			return true
 		}
 		f.mu.Unlock()
-		if w := request(s, "GET", "/share/single", true); w.Code != tc.want {
+		w := request(s, "GET", "/share/single", true)
+		wantAudio := tc.status == 206 && tc.want == 200
+		if w.Code != tc.want || strings.Contains(w.Body.String(), `property="og:audio"`) != wantAudio {
 			t.Errorf("%+v got %d", tc, w.Code)
 		}
 	}
@@ -723,8 +725,9 @@ func TestWebPArtwork(t *testing.T) {
 	route, _ := parseRoute("/share/single")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	resolved, status := s.resolve(ctx, route, true)
-	if status != 200 || resolved.artwork == nil || f.media.Load() != 1 {
+	resolved, status := s.resolve(ctx, route)
+	resolved.mime = s.probe(ctx, resolved.audio).mime
+	if status != 200 || resolved.mime == "" || resolved.artwork == nil || f.media.Load() != 1 {
 		t.Fatalf("valid audio/artwork fixture did not resolve: status=%d media=%d", status, f.media.Load())
 	}
 	oversized := append(append([]byte(nil), data...), bytes.Repeat([]byte{0}, artworkBytes+1)...)
@@ -738,17 +741,18 @@ func TestWebPArtwork(t *testing.T) {
 			Request:       req,
 		}, nil
 	})}
-	if got := s.accent(ctx, &resolved); got != "" {
-		t.Fatalf("oversized WebP produced an accent %q", got)
+	accent := s.accent(ctx, &resolved, false)
+	if accent != "#808080" {
+		t.Fatalf("oversized verified WebP fallback accent %q", accent)
 	}
 	if reader.read != artworkBytes+1 {
 		t.Fatalf("oversized WebP read %d bytes, want exactly body budget plus sentinel %d", reader.read, artworkBytes+1)
 	}
 	var body bytes.Buffer
-	if err := preview(&body, s.cfg, route, resolved, ""); err != nil {
+	if err := preview(&body, s.cfg, route, resolved, accent, ""); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(body.String(), "theme-color") || strings.Count(body.String(), `property="og:audio"`) != 1 {
+	if !strings.Contains(body.String(), "#808080") || strings.Count(body.String(), `property="og:audio"`) != 1 {
 		t.Fatal("oversized optional artwork invalidated the native audio preview")
 	}
 }
@@ -980,7 +984,7 @@ func TestOptionalArtworkDeadline(t *testing.T) {
 		return true
 	}
 	w := request(s, "GET", "/share/single", true)
-	if w.Code != 200 || strings.Contains(w.Body.String(), "theme-color") || !strings.Contains(w.Body.String(), "og:audio") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "#808080") || !strings.Contains(w.Body.String(), "og:audio") {
 		t.Fatal("art timeout suppressed audio")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1009,8 +1013,8 @@ func TestOptionalArtworkSafety(t *testing.T) {
 	}{
 		{200, "https://not-nav.example/share/img/test", "image/png", f.art, false},
 		{200, "https://music.example/share/img/test", "image/png", huge, true},
-		{200, "https://music.example/share/img/test", "image/png", make([]byte, artworkBytes+1), true},
-		{200, "https://music.example/share/img/test", "text/html", []byte("error"), true},
+		{200, "https://music.example/share/img/test", "image/png", make([]byte, artworkBytes+1), false},
+		{200, "https://music.example/share/img/test", "text/html", []byte("error"), false},
 		{404, "https://music.example/share/img/test", "text/plain", nil, false},
 		{302, "https://music.example/share/img/test", "text/plain", nil, false},
 	} {
@@ -1033,7 +1037,7 @@ func TestOptionalArtworkSafety(t *testing.T) {
 		f.mu.Unlock()
 		w := request(s, "GET", "/share/single", true)
 		if w.Code != 200 || strings.Contains(w.Body.String(), "og:image") != test.keep ||
-			strings.Contains(w.Body.String(), "theme-color") {
+			strings.Contains(w.Body.String(), "#808080") != test.keep {
 			t.Fatal("optional artwork response")
 		}
 	}
@@ -1042,7 +1046,7 @@ func TestOptionalArtworkSafety(t *testing.T) {
 		s2.artSlots <- struct{}{}
 	}
 	w := request(s2, "GET", "/share/album/2", true)
-	if w.Code != 200 || f2.images.Load() != 0 || strings.Contains(w.Body.String(), "theme-color") {
+	if w.Code != 200 || f2.images.Load() != 0 || !strings.Contains(w.Body.String(), "#808080") {
 		t.Fatal("busy art queue")
 	}
 }
@@ -1173,12 +1177,13 @@ func TestCanonicalTargets(t *testing.T) {
 	r, _ := parseRoute("/share/album/2")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	data, status := s.resolve(ctx, r, true)
+	data, status := s.resolve(ctx, r)
 	if status != 200 {
 		t.Fatal(status)
 	}
 	var body bytes.Buffer
-	if preview(&body, s.cfg, r, data, "") != nil {
+	data.mime = s.probe(ctx, data.audio).mime
+	if preview(&body, s.cfg, r, data, "", "") != nil {
 		t.Fatal("render collection")
 	}
 	var got string
@@ -1191,12 +1196,13 @@ func TestCanonicalTargets(t *testing.T) {
 		t.Fatalf("collection canonical or audio metadata: %q", got)
 	}
 	single, _ := parseRoute("/share/single")
-	data, status = s.resolve(ctx, single, true)
+	data, status = s.resolve(ctx, single)
 	if status != 200 {
 		t.Fatal(status)
 	}
 	body.Reset()
-	if preview(&body, s.cfg, single, data, "") != nil {
+	data.mime = s.probe(ctx, data.audio).mime
+	if preview(&body, s.cfg, single, data, "", "") != nil {
 		t.Fatal("render single")
 	}
 	got = ""
